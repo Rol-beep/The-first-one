@@ -26,3 +26,12 @@ export const knowledgeEmbeddingDimensions = 1536;
 export function getEmbeddingModel() {
   return provider().textEmbeddingModel(required("OPENROUTER_EMBEDDING_MODEL"));
 }
+
+// One factory for web search in chat and missions; no Client ID or extra key.
+export function webSearchTool() {
+  return provider().tools.webSearch({ maxResults: 3, engine: 'native' });
+}
+
+export function getBriefingModel() {
+  return provider().chat(process.env.OPENROUTER_BRIEFING_MODEL?.trim() || required('OPENROUTER_MODEL'));
+}

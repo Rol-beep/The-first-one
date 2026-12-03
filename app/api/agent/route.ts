@@ -1,6 +1,6 @@
 import { analyze } from "@/lib/agent-analyze";
 import { chat } from "@/lib/agent-chat";
-import { authenticated, sameOrigin } from "@/lib/workshop";
+import { authenticated, sameOrigin } from "@/lib/auth";
 
 export const maxDuration = 60;
 const headers = { "Cache-Control": "no-store" };

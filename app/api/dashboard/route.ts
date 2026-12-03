@@ -1,6 +1,6 @@
 import type { TravelEvent } from "@/lib/travel-cards";
 import { prepareTravelDashboard, travelQuery } from "@/lib/travel-dashboard";
-import { authenticated, sameOrigin } from "@/lib/workshop";
+import { authenticated, sameOrigin } from "@/lib/auth";
 
 export const maxDuration = 60;
 const headers = { "Cache-Control": "no-store" };

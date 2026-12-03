@@ -1,7 +1,6 @@
-import { createHash } from "node:crypto";
 import { tool, zodSchema } from "ai";
 import { z } from "zod";
-import { cookieName } from "./workshop";
+import { getVerifiedUser } from "./auth";
 
 const timestamp = () => new Date().toISOString();
 const date = z.iso.date();
@@ -215,12 +214,11 @@ export function agentTools(request: Request, model: string, stepLimit: number, o
       akcja: z.enum(["zapisz", "pokaz"]),
       tresc: z.string().trim().min(1).max(1000).optional(),
     }).refine(input => input.akcja !== "zapisz" || input.tresc, { message: "Podaj treść notatki." }),
-    execute: ({ akcja, tresc }) => {
+    execute: async ({ akcja, tresc }) => {
       const pobrano = timestamp();
-      const token = request.headers.get("cookie")?.split(";").map(part => part.trim())
-        .find(part => part.startsWith(cookieName + "="));
-      if (!token) return { blad: "Notatki wymagają aktywnej sesji.", pobrano };
-      const key = createHash("sha256").update(token).digest("hex");
+      const user = await getVerifiedUser();
+      if (!user) return { blad: "Notatki wymagają aktywnej sesji.", pobrano };
+      const key = user.id;
       const notes = notesBySession.get(key) ?? [];
       if (akcja === "pokaz") return { notatki: notes.slice(), pobrano };
       if (!tresc) return { blad: "Podaj treść notatki.", pobrano };
@@ -243,11 +241,23 @@ export function agentTools(request: Request, model: string, stepLimit: number, o
       konfiguracja: {
         OPENROUTER_API_KEY: Boolean(process.env.OPENROUTER_API_KEY?.trim()),
         OPENROUTER_MODEL: Boolean(process.env.OPENROUTER_MODEL?.trim()),
-        CHAT_PASSWORD: Boolean(process.env.CHAT_PASSWORD),
-        SESSION_SECRET: Boolean(process.env.SESSION_SECRET),
+        NEXT_PUBLIC_SUPABASE_URL: Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL),
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: Boolean(process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY),
       },
       pobrano: timestamp(),
     }),
   });
   return { ...tools, diagnostyka };
+}
+
+// Free RSS retrieval, shared with server-side morning briefings; no agent tool needed.
+export async function fetchBriefingNews(signal: AbortSignal, now = new Date()) {
+  const { briefingTopic, parseBriefingNews } = await import('./briefing-news');
+  const url = new URL('https://news.google.com/rss/search');
+  url.search = new URLSearchParams({ q: `${briefingTopic} when:7d`, hl: 'pl', gl: 'PL', ceid: 'PL:pl' }).toString();
+  const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) });
+  if (!response.ok) throw new Error('Nie udało się pobrać Google News RSS.');
+  const xml = await response.text();
+  if (xml.length > 2000000) throw new Error('Kanał RSS jest za duży.');
+  return { topic: briefingTopic, items: parseBriefingNews(xml, now), source: 'Google News RSS', fetchedAt: new Date().toISOString() };
 }

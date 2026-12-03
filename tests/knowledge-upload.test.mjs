@@ -49,7 +49,7 @@ load.cache[load.resolve('ai')] = { exports: { embedMany: async options => {
 load.cache[path.join(root, 'lib/model.ts')] = { exports: {
   getEmbeddingModel: () => 'test-embedding-model', knowledgeEmbeddingDimensions: 1536,
 } };
-load.cache[load.resolve('@supabase/supabase-js')] = { exports: { createClient: () => ({
+const createTestUserClient = () => ({
   from: table => {
     const filters = [];
     let from = 0, to = Infinity;
@@ -92,11 +92,15 @@ load.cache[load.resolve('@supabase/supabase-js')] = { exports: { createClient: (
     chunks.push(...input.p_chunks.map((row, chunk_index) => ({ ...row, document_id: id, chunk_index })));
     return { error: null };
   },
-}) } };
+});
+load.cache[path.join(root, 'lib/auth/server.ts')] = { exports: { createServerAuthClient: async () => createTestUserClient() } };
+load.cache[load.resolve('@supabase/supabase-js')] = { exports: { createClient: () => { throw new Error('Secret client forbidden for knowledge'); } } };
+
 process.env.SUPABASE_URL = 'https://example.invalid';
 process.env.SUPABASE_SECRET_KEY = 'test-only';
-load.cache[path.join(root, 'lib/workshop.ts')] = { exports: {
+load.cache[path.join(root, 'lib/auth.ts')] = { exports: {
   authenticated: async () => authenticated,
+  getVerifiedUser: async () => authenticated ? { id: "verified-user" } : null,
   sameOrigin: request => request.headers.get('origin') === new URL(request.url).origin,
 } };
 const originalResolve = Module._resolveFilename;

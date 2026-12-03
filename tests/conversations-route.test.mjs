@@ -17,15 +17,16 @@ const profileCalls = [];
 let profile = { name: 'Ada', preferences: { miasto: 'Toruniu' } };
 const id = '12345678-1234-4234-8234-123456789012';
 const jar = new Map([['active_conversation', id]]);
-load.cache[path.join(root, 'lib/workshop.ts')] = { exports: {
+load.cache[path.join(root, 'lib/auth.ts')] = { exports: {
   authenticated: async () => authenticated, sameOrigin: request => request.headers.get('origin') === new URL(request.url).origin,
   cookieOptions: { httpOnly: true }, lifetime: 100,
 } };
 load.cache[path.join(root, 'lib/supabase.ts')] = { exports: {
+  ConversationNotFoundError: class extends Error {},
   getUserProfile: async () => profile,
   editUserProfile: async (field, value) => { profileCalls.push([field, value]); if (field === 'name') profile.name = value; else if (value === null) delete profile.preferences[field]; else profile.preferences[field] = value; },
   clearUserProfile: async () => { profileCalls.push('clear'); profile = { name: null, preferences: {} }; },
-  conversationOwner: () => 'verified-owner', deleteConversation: async (...args) => deleted.push(args),
+  deleteConversation: async (...args) => deleted.push(args),
 } };
 load.cache[load.resolve('next/headers')] = { exports: { cookies: async () => ({
   get: key => jar.has(key) ? { value: jar.get(key) } : undefined,
@@ -48,7 +49,7 @@ test('DELETE verifies session, origin and ID before accessing database, scopes d
   assert.equal((await DELETE(request('invalid'))).status, 400);
   assert.equal(deleted.length, 0);
   assert.equal((await DELETE(request())).status, 204);
-  assert.deepEqual(deleted, [['verified-owner', id]]);
+  assert.deepEqual(deleted, [[id]]);
   assert.equal(jar.get('active_conversation'), 'new');
 });
 

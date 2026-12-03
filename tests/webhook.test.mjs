@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import ts from 'typescript';
+const load=createRequire(import.meta.url), root=path.resolve(import.meta.dirname,'..');
+load.extensions['.ts']=(mod,file)=>mod._compile(ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,file);
+const Module=load('module'),resolve=Module._resolveFilename;
+Module._resolveFilename=function(name,...args){return resolve.call(this,name.startsWith('@/')?path.join(root,name.slice(2)):name,...args);};
+let calls=0,saved,dbCalls=0,fail=false;
+load.cache[load.resolve('ai')]={exports:{generateText:async()=>{calls++;if(fail)throw Error();return {text:'Co się stało: zgłoszono problem. Pilność: wysoka. Proponowane działanie: sprawdzić reklamację.',finishReason:'stop'};}}};
+load.cache[path.join(root,'lib/model.ts')]={exports:{getBriefingModel:()=>({})}};
+load.cache[path.join(root,'lib/morning-briefing.ts')]={exports:{briefingTime:()=> '12:00 (Europe/Warsaw)'}};
+load.cache[path.join(root,'lib/supabase.ts')]={exports:{getSupabase:()=>{dbCalls++;return {from:()=>({insert:value=>{saved=value;return {select:()=>({abortSignal:()=>({single:async()=>({data:{...value,id:1},error:null})})})};}})};}}};
+const {POST}=load('../app/api/webhook/route.ts');
+const event={event_id:'evt-101',type:'nowa_opinia',data:{klient:'Irena Sowa',ocena:2,tresc:'Kubek pękł.'}};
+const request=(body=event,auth='Bearer test-only')=>new Request('https://app.test/api/webhook',{method:'POST',headers:{authorization:auth},body:JSON.stringify(body)});
+test('webhook authenticates before parsing, model and database; validates shape',async()=>{
+ delete process.env.WEBHOOK_SECRET;assert.equal((await POST(request())).status,401);
+ process.env.WEBHOOK_SECRET='test-only';assert.equal((await POST(request(event,'Bearer wrong'))).status,401);
+ for(const body of [ {event_id:event.event_id,data:event.data}, {}, {...event,data:[]}, {...event,event_id:''}, {...event,data:null}])assert.equal((await POST(request(body))).status,400);
+ assert.equal(calls,0);assert.equal(dbCalls,0);
+});
+test('valid webhook stores the whole event, UTC and note; model failure does not save',async()=>{
+ for(const key of ['SUPABASE_URL','SUPABASE_SECRET_KEY','OPENROUTER_API_KEY','OPENROUTER_MODEL'])process.env[key]='test-only';
+ const response=await POST(request());assert.equal(response.status,201);
+ assert.deepEqual(saved.sources,event);assert.equal(saved.trigger_type,'webhook');assert.equal(saved.status,'ok');assert.match(saved.created_at,/Z$/);
+ const count=dbCalls;fail=true;assert.equal((await POST(request())).status,503);assert.equal(dbCalls,count);
+});
