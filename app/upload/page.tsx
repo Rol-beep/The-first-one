@@ -2,14 +2,14 @@ import { Suspense } from 'react';
 import { connection } from 'next/server';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
-import { authenticated } from '@/lib/workshop';
+import { authenticated } from '@/lib/auth';
 import { listKnowledgeDocuments } from '@/lib/supabase';
 import type { KnowledgeDocument } from '@/lib/knowledge-import';
 import UploadForm from './upload-form';
 
 async function Upload() {
   await connection();
-  if (!await authenticated()) redirect('/');
+  if (!await authenticated()) redirect('/login');
   let documents: KnowledgeDocument[] = [];
   let error = '';
   try { documents = await listKnowledgeDocuments(); }

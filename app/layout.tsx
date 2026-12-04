@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+import AuthGuard from "./auth-guard";
 import type { Metadata } from "next";
 import "./globals.css";
 
@@ -18,7 +20,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           const theme = localStorage.getItem("stan-naturalny-theme");
           if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
         } catch {}` }} />
-        {children}
+        <Suspense fallback={<p>Sprawdzam sesję…</p>}><AuthGuard>{children}</AuthGuard></Suspense>
       </body>
     </html>
   );

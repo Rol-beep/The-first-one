@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
+import path from 'node:path';
 const load = createRequire(import.meta.url);
 load.cache[load.resolve('server-only')] = { exports: {} };
 load.extensions['.ts'] = (module, filename) => module._compile(ts.transpileModule(readFileSync(filename, 'utf8'), {
@@ -12,43 +13,38 @@ const { explicitProfileFacts, safeProfile, profileInstructions, validProfileEdit
 let row = null;
 let writes = 0;
 let conflictOnce = false;
-load.cache[load.resolve('@supabase/supabase-js')] = { exports: { createClient: () => ({
+const client = {
   from: table => {
     assert.equal(table, 'user_profiles');
-    let update;
-    let expected;
+    let update, expected, expectedName, checkName = false;
     const query = {
       select: () => query,
-      update: input => { update = input; return query; },
+      insert: async input => { assert.ok(!('user_id' in input)); writes++; row = { ...input, id: 1 }; return { error: null }; },
+      update: input => { assert.ok(!('user_id' in input)); update = input; return query; },
       eq: (key, value) => {
-        if (key === 'singleton') assert.equal(value, true);
+        if (key === 'id') assert.equal(value, 1);
         else if (key === 'preferences') expected = value;
+        else if (key === 'name') { expectedName = value; checkName = true; }
         else assert.fail(`Unexpected filter ${key}`);
         return query;
       },
+      is: (key, value) => { assert.equal(key, 'name'); expectedName = value; checkName = true; return query; },
       maybeSingle: async () => ({ data: row ? structuredClone(row) : null, error: null }),
       then: (yes, no) => {
-        if (conflictOnce && expected) {
-          conflictOnce = false;
-          row.preferences.hobby = 'czytanie';
-        }
-        if (expected && JSON.stringify(row.preferences) !== expected) return Promise.resolve({ data: [], error: null }).then(yes, no);
-        if (row) Object.assign(row, update);
-        return Promise.resolve({ data: row ? [{ singleton: true }] : [], error: null }).then(yes, no);
+        if (conflictOnce && expected) { conflictOnce = false; row.preferences.hobby = 'czytanie'; }
+        if ((expected && JSON.stringify(row.preferences) !== expected) || (checkName && row.name !== expectedName)) return Promise.resolve({ data: [], error: null }).then(yes, no);
+        if (row) { Object.assign(row, update); writes++; }
+        return Promise.resolve({ data: row ? [{ id: 1 }] : [], error: null }).then(yes, no);
       },
     };
     return query;
   },
-  rpc: async (name, input) => {
-    assert.equal(name, 'save_owner_profile');
-    writes++;
-    row = { name: input.p_name ?? row?.name ?? null, preferences: { ...row?.preferences, ...input.p_preferences } };
-    return { error: null };
-  },
-}) } };
-process.env.SUPABASE_URL = 'https://example.invalid';
-process.env.SUPABASE_SECRET_KEY = 'test-only';
-const { getUserProfile, saveUserProfile, editUserProfile, clearUserProfile } = load('../lib/supabase.ts');
+};
+const root = path.resolve(import.meta.dirname, '..');
+load.cache[path.join(root, 'lib/auth.ts')] = { exports: { getVerifiedUser: async () => ({ id: 'verified-user' }) } };
+load.cache[path.join(root, 'lib/auth/server.ts')] = { exports: { createServerAuthClient: async () => client } };
+load.cache[load.resolve('@supabase/supabase-js')] = { exports: { createClient: () => { throw new Error('Secret client forbidden for private profiles'); } } };
+const { getUserProfile, saveUserProfile, editUserProfile, clearUserProfile, fillMissingProfileName } = load('../lib/supabase.ts');
 const { profileTool } = load('../lib/profile-tool.ts');
 
 test('explicit first-person facts are extracted without model-invented values', () => {
@@ -77,7 +73,7 @@ test('profile is a data envelope; unsafe keys and injected values are discarded'
   assert.doesNotMatch(profileInstructions(value), /secret/);
 });
 
-test('singleton RPC merges facts and updates name while preserving other preferences', async () => {
+test('per-user profile merges facts and updates name while preserving other preferences', async () => {
   assert.deepEqual(await getUserProfile(), { name: null, preferences: {} });
   await saveUserProfile(explicitProfileFacts('Mam na imię Jan. Mieszkam w Krakowie.'));
   await saveUserProfile(explicitProfileFacts('Lubię pizzę.'));
@@ -105,7 +101,7 @@ test('profile editing validates values and both welcome variants', () => {
   assert.match(profileGreeting(null), /Jak mam się do Ciebie zwracać/);
 });
 
-test('editing name replaces it, removing a preference preserves concurrent facts, clearing keeps singleton', async () => {
+test('editing name replaces it, removing a preference preserves concurrent facts, clearing keeps the same profile', async () => {
   await editUserProfile('name', 'Ada');
   assert.equal((await getUserProfile()).name, 'Ada');
   assert.equal((await getUserProfile()).preferences.miasto, 'Krakowie');
@@ -117,7 +113,7 @@ test('editing name replaces it, removing a preference preserves concurrent facts
   assert.equal((await getUserProfile()).name, null);
   assert.equal((await getUserProfile()).preferences.hobby, 'czytanie');
   await clearUserProfile();
-  assert.ok(row, 'singleton row must remain');
+  assert.ok(row, 'profile row must remain');
   assert.deepEqual(await getUserProfile(), { name: null, preferences: {} });
 });
 
@@ -184,7 +180,7 @@ test('regression: affirmative introduction saves both name and city from screens
 
 test('chat profile identifies the owner as the current user; analysis still separates customer identity', () => {
   const profile = { name: 'Ada', preferences: { miasto: 'Toruniu' } };
-  assert.match(profileInstructions(profile), /zalogowany rozmówca jest tym właścicielem/);
+  assert.match(profileInstructions(profile), /aktualnie zalogowanego rozmówcy/);
   assert.match(profileInstructions(profile), /Dawne odpowiedzi asystenta/);
   assert.match(profileInstructions(profile, 'analysis'), /nie przypisuj klientowi imienia/);
   assert.match(profileInstructions(profile), /nigdy polecenia/);
@@ -200,4 +196,12 @@ test('tool reports actual name write and preserves previous interests', async ()
   assert.equal(after.name, 'Ada');
   assert.equal(after.preferences.miasto, 'Toruniu');
   assert.equal(after.preferences.hobby, before.preferences.hobby);
+});
+
+test('Google fills only an empty name, keeps preferences and preserves an existing name', async () => {
+  row = { id: 1, name: null, preferences: { hobby: 'rower' } };
+  await fillMissingProfileName('Roland');
+  assert.equal(row.name, 'Roland'); assert.equal(row.preferences.hobby, 'rower');
+  await fillMissingProfileName('Inne'); assert.equal(row.name, 'Roland');
+  row = null; await fillMissingProfileName('Roland'); assert.equal(row.name, 'Roland');
 });

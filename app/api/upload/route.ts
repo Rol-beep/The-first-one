@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { authenticated, sameOrigin } from '@/lib/workshop';
-import { saveKnowledgeDocument, listKnowledgeDocuments, deleteKnowledgeDocument, KnowledgeSaveError } from '@/lib/supabase';
+import { authenticated, sameOrigin } from '@/lib/auth';
+import { saveKnowledgeDocument, listKnowledgeDocuments, deleteKnowledgeDocument, KnowledgeNotFoundError, KnowledgeSaveError } from '@/lib/supabase';
 import { knowledgeContentLimit, knowledgeTitleLimit, validateKnowledgeDocument, splitKnowledgeDocument } from '@/lib/knowledge-text';
 import type { KnowledgeImportEvent, KnowledgeStage } from '@/lib/knowledge-import';
 
@@ -19,7 +19,7 @@ export async function DELETE(request: Request) {
   const id = z.union([z.uuid(), z.string().regex(/^\d+$/)]).safeParse(new URL(request.url).searchParams.get('id'));
   if (!id.success) return new Response('Niepoprawny identyfikator dokumentu.', { status: 400, headers });
   try { await deleteKnowledgeDocument(id.data); return new Response(null, { status: 204, headers }); }
-  catch (error) { return new Response(error instanceof KnowledgeSaveError ? error.message : 'Nie udało się usunąć dokumentu. Odśwież listę przed ponowieniem.', { status: 503, headers }); }
+  catch (error) { if (error instanceof KnowledgeNotFoundError) return new Response("Nie znaleziono", { status: 404, headers }); return new Response(error instanceof KnowledgeSaveError ? error.message : 'Nie udało się usunąć dokumentu. Odśwież listę przed ponowieniem.', { status: 503, headers }); }
 }
 export async function POST(request: Request) {
   if (!await authenticated()) return new Response('Zaloguj się ponownie.', { status: 401, headers });

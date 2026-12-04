@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { authenticated, sameOrigin } from '@/lib/workshop';
+import { authenticated, sameOrigin } from '@/lib/auth';
 import { getUserProfile, editUserProfile, clearUserProfile } from '@/lib/supabase';
 import { validProfileEdit } from '@/lib/profile-policy';
 const headers = { 'Cache-Control': 'no-store' };

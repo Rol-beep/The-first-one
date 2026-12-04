@@ -175,7 +175,7 @@ test('chat route rejects anonymous and cross-origin requests before model config
   const path = load('node:path');
   const originalResolve = Module._resolveFilename;
   const root = path.resolve(import.meta.dirname, '..');
-  const authPath = path.join(root, 'lib/workshop.ts');
+  const authPath = path.join(root, 'lib/auth.ts');
   const previousAuth = load.cache[authPath];
   let authenticated = false;
   load.cache[authPath] = { id: authPath, filename: authPath, loaded: true, exports: {
@@ -266,7 +266,7 @@ test('analysis route: session, input, capability check, structured result; ordin
   const root = path.resolve(import.meta.dirname, '..');
   const originalResolve = Module._resolveFilename;
   const originalFetch = globalThis.fetch;
-  const authPath = path.join(root, 'lib/workshop.ts');
+  const authPath = path.join(root, 'lib/auth.ts');
   const chatPath = path.join(root, 'app/api/agent/route.ts');
   const previousAuth = load.cache[authPath];
   const previousChat = load.cache[chatPath];
@@ -281,11 +281,11 @@ test('analysis route: session, input, capability check, structured result; ordin
   load.cache[storagePath] = { exports: {
     getUserProfile: async () => ({ name: null, preferences: {} }),
     saveUserProfile: async () => {},
-    conversationOwner: () => 'test-owner',
     prepareConversation: async () => [],
     saveConversationTurn: async (...args) => savedTurns.push(args),
     setConversationTitle: async () => {},
     ConversationStorageError: class extends Error {},
+    ConversationNotFoundError: class extends Error {},
   } };
   load.cache[headersPath] = { exports: { cookies: async () => ({ set() {} }) } };
   let authenticated = false;
@@ -414,9 +414,9 @@ test('analysis route: session, input, capability check, structured result; ordin
     const chattedBody = await chatted.text();
     assert.match(chattedBody, /Zwykła odpowiedź tekstowa/);
     assert.equal(savedTurns.length, 1);
-    assert.equal(savedTurns[0][2].role, 'user');
-    assert.equal(savedTurns[0][3].role, 'assistant');
-    assert.equal(savedTurns[0][3].parts.filter(p => p.type === 'text').map(p => p.text).join(''), 'Zwykła odpowiedź tekstowa.');
+    assert.equal(savedTurns[0][1].role, 'user');
+    assert.equal(savedTurns[0][2].role, 'assistant');
+    assert.equal(savedTurns[0][2].parts.filter(p => p.type === 'text').map(p => p.text).join(''), 'Zwykła odpowiedź tekstowa.');
     assert.equal(calls.length, beforeChat + 1, 'chat does not query structured-output capabilities');
     assert.equal(calls.at(-1).body.response_format, undefined);
     assert.equal(calls.at(-1).body.model, 'configured-model');
@@ -538,7 +538,7 @@ test('travel dashboard streams four available cards while a source is pending an
   const path = load('node:path');
   const root = path.resolve(import.meta.dirname, '..');
   const resolve = Module._resolveFilename;
-  const authPath = path.join(root, 'lib/workshop.ts');
+  const authPath = path.join(root, 'lib/auth.ts');
   const previousAuth = load.cache[authPath];
   const previousKey = process.env.OPENROUTER_API_KEY;
   const previousModel = process.env.OPENROUTER_MODEL;

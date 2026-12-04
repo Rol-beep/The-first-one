@@ -1,9 +1,10 @@
+import { webSearchTool } from './model';
 import { searchKnowledgeTool, knowledgeInstructions } from "./knowledge-tool";
 import { profileTool } from "./profile-tool";
 import { profileInstructions, explicitProfileFacts } from "./profile-policy";
 import { cookies } from "next/headers";
-import { cookieOptions, lifetime } from "./workshop";
-import { conversationOwner, prepareConversation, saveConversationTurn, setConversationTitle, getUserProfile, ConversationStorageError } from "./supabase";
+import { cookieOptions, lifetime } from "./conversation-session";
+import { prepareConversation, saveConversationTurn, setConversationTitle, getUserProfile, ConversationNotFoundError, ConversationStorageError } from "./supabase";
 import { generateConversationTitle } from "./conversation-title";
 import { storedMessageId } from "./conversation-text";
 import { agentTools } from "@/lib/agent-tools";
@@ -97,9 +98,8 @@ export async function chat(request: Request, payload: unknown, form?: FormData) 
   }
 
   try {
-    const owner = conversationOwner(request);
     const userMessage = messages.at(-1)!;
-    const storedMessages = await prepareConversation(owner, conversationId, userMessage);
+    const storedMessages = await prepareConversation(conversationId, userMessage);
     if (storedMessages.some(message => message.id === storedMessageId(conversationId, "user", userMessage.id))) {
       return new Response("Ta wiadomość została już zapisana. Odśwież czat, aby wczytać odpowiedź.", { status: 409 });
     }
@@ -144,7 +144,7 @@ export async function chat(request: Request, payload: unknown, form?: FormData) 
       searchKnowledge: searchKnowledgeTool(request.signal),
       zapiszProfil: profileTool(userText),
       generujObraz,
-      webSearch: openrouter.tools.webSearch({ maxResults: 3, engine: "native" }),
+      webSearch: webSearchTool(),
     };
     const result = streamText({
       model: openrouter(model, { parallelToolCalls: false }),
@@ -197,11 +197,11 @@ export async function chat(request: Request, payload: unknown, form?: FormData) 
         generateMessageId: () => responseId,
         onEnd: async ({ responseMessage, isAborted, outcome }) => {
           if (isAborted || request.signal.aborted || outcome.status !== "completed") return;
-          await saveConversationTurn(owner, conversationId, userMessage, responseMessage);
+          await saveConversationTurn(conversationId, userMessage, responseMessage);
           if (storedMessages.length === 0) {
             try {
               const title = await generateConversationTitle(openrouter(model), userMessage, responseMessage);
-              await setConversationTitle(owner, conversationId, title);
+              await setConversationTitle(conversationId, title);
             } catch {
               // The saved conversation remains available even if naming fails.
               console.warn("CONVERSATION_TITLE_UNAVAILABLE");
@@ -239,6 +239,7 @@ export async function chat(request: Request, payload: unknown, form?: FormData) 
       headers: { "Cache-Control": "no-store" },
     });
   } catch (error) {
+    if (error instanceof ConversationNotFoundError) return new Response("Nie znaleziono", { status: 404 });
     if (error instanceof ConversationStorageError) return new Response(error.message, { status: 503 });
     return new Response(photoUrl ? visionError : connectionError, { status: 502 });
   }
